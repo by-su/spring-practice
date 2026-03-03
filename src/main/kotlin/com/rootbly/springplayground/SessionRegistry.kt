@@ -1,39 +1,44 @@
 package com.rootbly.springplayground
 
 import org.springframework.data.redis.core.ReactiveRedisTemplate
+import org.springframework.data.redis.core.ScanOptions
 import org.springframework.stereotype.Component
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
-import java.util.stream.Collectors
+import java.time.Duration
 
 @Component
 class SessionRegistry(
     private val redisTemplate: ReactiveRedisTemplate<String, String>
 ) {
+    companion object {
+        val SESSION_TTL: Duration = Duration.ofSeconds(30)
+    }
 
-    fun join(scheduleId: Long, userId: Long): Mono<Long> {
-        return redisTemplate.opsForSet()
-            .add("schedule:$scheduleId:members", userId.toString())
+    private fun memberKey(scheduleId: Long, userId: Long) = "schedule:$scheduleId:member:$userId"
+
+    fun join(scheduleId: Long, userId: Long): Mono<Boolean> {
+        return redisTemplate.opsForValue()
+            .set(memberKey(scheduleId, userId), "1", SESSION_TTL)
     }
 
     fun leave(scheduleId: Long, userId: Long): Mono<Long> {
-        return redisTemplate.opsForSet()
-            .remove("schedule:$scheduleId:members", userId.toString())
+        return redisTemplate.delete(memberKey(scheduleId, userId))
+    }
+
+    fun heartbeat(scheduleId: Long, userId: Long): Mono<Boolean> {
+        return redisTemplate.expire(memberKey(scheduleId, userId), SESSION_TTL)
     }
 
     fun getMembers(scheduleId: Long): Flux<String> {
-        return redisTemplate.opsForSet()
-            .members("schedule:$scheduleId:members")
+        val pattern = "schedule:$scheduleId:member:*"
+        return redisTemplate.scan(ScanOptions.scanOptions().match(pattern).build())
+            .map { key -> key.substringAfterLast(":") }
     }
 
-    fun getMembersWithCollection(scheduleId: Long): Mono<Set<String>> {
-        return redisTemplate.opsForSet()
-            .members("schedule:$scheduleId:members")
-            .collect(Collectors.toSet())
-    }
-
-    fun getMemberCount(scheduleId: String): Mono<Long> {
-        return redisTemplate.opsForSet()
-            .size("schedule:${scheduleId}:members")
+    fun getMemberCount(scheduleId: Long): Mono<Long> {
+        val pattern = "schedule:$scheduleId:member:*"
+        return redisTemplate.scan(ScanOptions.scanOptions().match(pattern).build())
+            .count()
     }
 }
