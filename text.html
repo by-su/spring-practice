@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+</head>
+<body>
+<div id="status"></div>
+<div id="log" style="height:400px; overflow-y:auto; border:1px solid #ccc; padding:8px;"></div>
+<input id="msg" type="text" placeholder="메시지 입력" onkeydown="if(event.key==='Enter') send()">
+<button onclick="send()">전송</button>
+
+<script>
+    const name = prompt('이름을 입력하세요') || '익명';
+    const ws = new WebSocket(`ws://localhost:8080/ws/chat?name=${encodeURIComponent(name)}`);
+
+    ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+
+        switch (msg.type) {
+            case 'JOIN':
+                appendLog(`🟢 ${msg.message}`, 'green');
+                break;
+            case 'LEAVE':
+                appendLog(`🔴 ${msg.message}`, 'red');
+                break;
+            case 'CHAT':
+                appendLog(msg.message);
+                break;
+        }
+    };
+
+    ws.onopen = () => document.getElementById('status').textContent = '연결됨';
+    ws.onclose = () => document.getElementById('status').textContent = '연결 끊김';
+
+    function send() {
+        const input = document.getElementById('msg');
+        if (input.value.trim()) {
+            ws.send(input.value);
+            input.value = '';
+        }
+    }
+
+    function appendLog(text, color = 'black') {
+        const log = document.getElementById('log');
+        const p = document.createElement('p');
+        p.style.color = color;
+        p.style.margin = '4px 0';
+        p.textContent = text;
+        log.appendChild(p);
+        log.scrollTop = log.scrollHeight;
+    }
+</script>
+</body>
+</html>
