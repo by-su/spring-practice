@@ -12,6 +12,7 @@ import tools.jackson.databind.json.JsonMapper
 @Component
 class ChatWebSocketHandler(
     private val broker: ChatMessageBroker,
+    private val sessionRegistry: SessionRegistry,
     private val jsonMapper: JsonMapper
 ): WebSocketHandler {
 
@@ -22,9 +23,13 @@ class ChatWebSocketHandler(
         log.info("클라이언트 연결: sessionId={}", session.id)
 
         // 입장 -> Redis 발행
-        broker.publish(
-            Message(MessageType.JOIN, scheduleId = 1, userId = 1, message = "User ${session.id} has joined the chat")
-        )
+        sessionRegistry.join(scheduleId = 1, userId = 1)
+            .then(Mono.fromRunnable {
+                broker.publish(
+                    Message(MessageType.JOIN, scheduleId = 1, userId = 1, message = "User ${session.id} has joined the chat")
+                )
+            })
+            .subscribe()
 
         // 수신: 클라이언트 메세지 -> Redis 발행
         val receive = session.receive()
@@ -39,14 +44,18 @@ class ChatWebSocketHandler(
                 )
             }
             .doOnTerminate {
-                broker.publish(
-                    Message(
-                        type = MessageType.LEAVE,
-                        scheduleId = 1,
-                        userId = 1,
-                        message = "User ${session.id} has left the chat"
-                    )
-                )
+                sessionRegistry.leave(scheduleId = 1, userId = 1)
+                    .then(Mono.fromRunnable {
+                        broker.publish(
+                            Message(
+                                type = MessageType.LEAVE,
+                                scheduleId = 1,
+                                userId = 1,
+                                message = "User ${session.id} has left the chat"
+                            )
+                        )
+                    })
+                    .subscribe()
             }
 
         // 송신: Redis에서 온 메시지 → 클라이언트로 전달
